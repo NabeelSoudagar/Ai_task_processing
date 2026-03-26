@@ -1,0 +1,66 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and Push Backend
+        uses: docker/build-push-action@v4
+        with:
+          context: ./apps/backend
+          push: true
+          tags: your-dockerhub-user/ai-backend:${{ github.sha }}
+
+      - name: Build and Push Worker
+        uses: docker/build-push-action@v4
+        with:
+          context: ./apps/worker
+          push: true
+          tags: your-dockerhub-user/ai-worker:${{ github.sha }}
+
+      - name: Build and Push Frontend
+        uses: docker/build-push-action@v4
+        with:
+          context: ./apps/frontend
+          push: true
+          tags: your-dockerhub-user/ai-frontend:${{ github.sha }}
+
+  update-infra:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v3
+        with:
+          token: ${{ secrets.PAT_TOKEN }}
+
+      - name: Update Image Tags in Manifests
+        run: |
+          sed -i 's/ai-backend:.*/ai-backend:${{ github.sha }}/g' infra/manifests.yaml
+          sed -i 's/ai-worker:.*/ai-worker:${{ github.sha }}/g' infra/manifests.yaml
+          sed -i 's/ai-frontend:.*/ai-frontend:${{ github.sha }}/g' infra/manifests.yaml
+
+      - name: Commit and Push Changes
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          git add infra/manifests.yaml
+          git commit -m "Update image tags to ${{ github.sha }}"
+          git push
